@@ -1,0 +1,34 @@
+# Only on this fork's `fork-checks-mac` branch: one Mac program with all the fixes in it.
+name: Fork checks
+on:
+  push:
+    branches: [fork-checks-mac]
+permissions:
+  contents: read
+concurrency:
+  group: fork-checks-mac
+  cancel-in-progress: true
+jobs:
+  program:
+    name: Mac program (${{ matrix.system }})
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [macos-14, macos-26]
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - name: Build
+        run: |
+          export PATH="$HOME/.blood/bin:$PATH"
+          ./install.sh build --prefix "$RUNNER_TEMP/stage"
+          echo "PROGRAM=$RUNNER_TEMP/stage/bin/blood-browser" >>"$GITHUB_ENV"
+      - run: codesign --force --sign - --identifier dev.context.blood-browser "$PROGRAM"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: blood-browser-${{ matrix.system }}
+          path: ${{ runner.temp }}/stage/bin/blood-browser
+          retention-days: 7
+      - run: node tests/smoke/smoke.mjs "$PROGRAM" --js
