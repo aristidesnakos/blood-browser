@@ -27,6 +27,11 @@ All notable changes to Blood Browser are documented in this file.
   Dependabot configuration; and CI checks for repository metadata and the web
   app.
 
+### Fixed
+
+- Text longer than a field's `maxlength` is cut to what fits, as in Chrome,
+  instead of being dropped whole when it is filled, inserted or pasted.
+
 The repository's earlier history does not provide a maintained changelog. See
 [GitHub releases](https://github.com/context-dot-dev/blood-browser/releases)
 and the commit history for published changes.
