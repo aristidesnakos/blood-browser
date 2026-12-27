@@ -178,6 +178,32 @@ test "input: canceling textInput stops inserted text" {
     assert p.evaluate("document.querySelector('#x').value")? == "\"\""
 }
 
+test "input: text longer than maxlength is cut to what fits, as Chrome cuts it" {
+    // The field, what is selected in it, the text put in, then the value, the caret and what `input` told.
+    let cases = [
+        ("<input id=x maxlength=3>", "0,0", "abcdef", "abc 3 abc"), ("<input id=x maxlength=3>", "0,0", "abc", "abc 3 abc"),
+        ("<input id=x maxlength=5 value=wxyz>", "2,2", "abc", "wxayz 3 a"), ("<input id=x maxlength=5 value=wxyz>", "1,3", "abcdef", "wabcz 4 abc"),
+        ("<input id=x maxlength=3 value=abc>", "3,3", "z", "abc 3 -"), ("<input id=x maxlength=3 value=abc>", "1,2", "zy", "azc 2 z"),
+        ("<input id=x maxlength=3 value=abcdef>", "6,6", "z", "abcdef 6 -"), ("<input id=x maxlength=3 value=abcdef>", "0,2", "zy", "cdef 0 "),
+        ("<input id=x maxlength=0>", "0,0", "abc", " 0 -"),
+        ("<input id=x maxlength=3>", "0,0", "ab🙂c", "ab 2 ab"), ("<input id=x maxlength=4>", "0,0", "ab🙂c", "ab🙂 4 ab🙂"),
+        ("<input id=x maxlength=2>", "0,0", "漢字学", "漢字 2 漢字"), ("<input id=x maxlength=4>", "0,0", "a\r\nbcd", "a bc 4 a bc"),
+        ("<textarea id=x maxlength=4></textarea>", "0,0", "é\r\nbcd", "é/bc 4 é/bc"),
+        ("<input id=x maxlength=-1>", "0,0", "abcdef", "abcdef 6 abcdef"),
+        ("<input id=x type=number maxlength=2>", "", "12345", "12345  12345")
+    ]
+    let wrong = ""
+    for c in cases {
+        let p = input_page(c.0)?
+        defer p.close()
+        let _ = p.evaluate("var told='-',x=document.querySelector('#x');x.oninput=e=>told=e.data;x.focus();try{x.setSelectionRange(${c.1})}catch{}")?
+        insert_text(mut p, c.2)
+        let got = p.evaluate("[x.value.replace(/\\n/g,'/'),x.selectionStart,told.replace(/\\n/g,'/')].join(' ')+(x.type=='number'&&x.validity.tooLong?' long':'')")?
+        if got != "\"${c.3}\"" { wrong.push("${c.0} given ${c.2}: wanted ${c.3}, got $got; ") }
+    }
+    assert wrong == ""
+}
+
 test "input: a key in an editable element fires a cancelable textInput" {
     let p = input_page("<div id=x contenteditable></div>")?
     defer p.close()

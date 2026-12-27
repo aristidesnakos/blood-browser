@@ -31,6 +31,8 @@ All notable changes to Blood Browser are documented in this file.
 
 - MCP and agent tools find controls by role and name on a freshly opened page,
   before anything else has laid it out.
+- Text longer than a field's `maxlength` is cut to what fits, as in Chrome,
+  instead of being dropped whole when it is filled, inserted or pasted.
 
 The repository's earlier history does not provide a maintained changelog. See
 [GitHub releases](https://github.com/context-dot-dev/blood-browser/releases)

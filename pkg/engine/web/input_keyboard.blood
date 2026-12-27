@@ -450,6 +450,7 @@ priv fn edit_apply(mut rt: js.Runtime, n: base.NodeId, kind: str, data: Option<s
     rt.no_gc += 1
     defer { rt.no_gc -= 1 }
     let before = snap(mut rt, top)
+    let data = data.clone()
     // Several lines go into an editable element as if typed, one at a time.
     let lines: Vec<str> = if !field && kind == "insertText" { (data.clone() ?? "").replace("\r\n", "\n").split("\n") } else { [] }
     if lines.len() > 1 {
@@ -460,7 +461,7 @@ priv fn edit_apply(mut rt: js.Runtime, n: base.NodeId, kind: str, data: Option<s
         remember(mut rt, top, kind, move before)
         return true
     }
-    let done = if field { field_edit(mut rt, n, kind, data) } else { rich_edit(mut rt, top, kind, data ?? "") catch { js.Throw { .. } => false } }
+    let done = if field { field_edit(mut rt, n, kind, mut data) } else { rich_edit(mut rt, top, kind, data ?? "") catch { js.Throw { .. } => false } }
     if !done { return false }
     remember(mut rt, top, kind, move before)
     let shown: Option<str> = if !field && kind is "insertFromPaste" | "insertHTML" { .None } else { data.clone() }
@@ -468,7 +469,28 @@ priv fn edit_apply(mut rt: js.Runtime, n: base.NodeId, kind: str, data: Option<s
     true
 }
 
-priv fn field_edit(mut rt: js.Runtime, n: base.NodeId, kind: str, data: Option<str>) -> bool {
+/// The most UTF-16 units a user may put in a field. A number has no such limit.
+priv fn field_limit(d: dom.Document, n: base.NodeId) -> Option<u64> {
+    if html_tag(d, n) == "input" && input_type(d, n) == "number" { return .None }
+    let max = web.bind.integer(ha(d, n, "maxlength")) ?? return .None
+    if max < 0 { .None } else { .Some(max.to_u64()) }
+}
+
+/// The start of `text` that takes no more than `room` UTF-16 units. A surrogate pair stays whole.
+priv fn text_within(text: str, room: u64) -> str {
+    let used: u64 = 0
+    let end: u64 = 0
+    for c in text.chars() {
+        let wide: u64 = if c > 65535 { 2 } else { 1 }
+        if used + wide > room { break }
+        used += wide
+        end += if c < 128 { 1 } else if c < 2048 { 2 } else if c < 65536 { 3 } else { 4 }
+    }
+    base.own(text[..end])
+}
+
+/// What doesn't fit in the field is cut from `data`, for `input` to tell what went in.
+priv fn field_edit(mut rt: js.Runtime, n: base.NodeId, kind: str, mut data: Option<str>) -> bool {
     if has_html(rt.host.doc, n, "readonly") || has_html(rt.host.doc, n, "disabled") { return false }
     let tag = base.own(html_tag(rt.host.doc, n))
     if tag == "input" && !(input_type(rt.host.doc, n) is "text" | "search" | "tel" | "password" | "url" | "email" | "number") { return false }
@@ -488,9 +510,16 @@ priv fn field_edit(mut rt: js.Runtime, n: base.NodeId, kind: str, data: Option<s
     let insert = if kind is "insertLineBreak" | "insertParagraph" { "\n" } else { data.clone() ?? "" }
     // One line stays one: line breaks in what is pasted become spaces.
     if tag == "input" { if insert == "\n" { return false }; insert = insert.replace("\r\n", " ").replace("\n", " ") }
+    else { insert = insert.replace("\r\n", "\n") }
+    if field_limit(rt.host.doc, n) is .Some(max) {
+        let kept = units.to_u64() - (b-a).to_u64()
+        let room = if max > kept { max - kept } else { 0 }
+        if html_units(insert).to_u64() > room {
+            insert = text_within(insert, room)
+            if data.is_some() { data = .Some(insert.clone()) }
+        }
+    }
     let added = html_units(insert)
-    let max = web.bind.integer(ha(rt.host.doc, n, "maxlength")) ?? -1
-    if added > 0 && max >= 0 && units.to_u64() - (b-a).to_u64() + added.to_u64() > max.to_u64() { return false }
     let l = rt.substring(text, 0, a)
     let r = rt.substring(text, b, units)
     let next = rt.to_utf8(l)
