@@ -1,0 +1,66 @@
+# Only on this fork's `fork-checks-text` branch: builds and tests a change before it is proposed.
+name: Fork checks
+on:
+  push:
+    branches: [fork-checks-text]
+permissions:
+  contents: read
+concurrency:
+  group: fork-checks-text
+  cancel-in-progress: true
+jobs:
+  unit:
+    name: Unit tests (${{ matrix.code }} code)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        code: [fixed, old]
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false, fetch-depth: 5 }
+      - name: Put the old lookup back, keeping the new test
+        if: matrix.code == 'old'
+        run: git checkout 5be02c6983c6550d00ddf0f5f15f11f7e05e67ec -- pkg/engine/web/input_keyboard.blood pkg/engine/web/html_validation.blood
+      - run: packaging/ci/provision-compiler-memory.sh
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang lld fonts-liberation >/dev/null
+          ./install.sh toolchain
+      - run: |
+          export PATH="$HOME/.blood/bin:$PATH"
+          ${{ matrix.code == 'fixed' && 'blood check' || 'true' }}
+          ${{ matrix.code == 'fixed' && 'BLOOD_TEST_COHORT=1 BLOOD_TEST_VM=1 blood test --all-reaching' || 'BLOOD_TEST_COHORT=1 BLOOD_TEST_VM=1 blood test pkg/engine/web' }}
+  program:
+    name: Build and tool tests (${{ matrix.system }})
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [ubuntu-24.04, macos-15]
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - if: runner.os == 'Linux'
+        run: |
+          packaging/ci/provision-compiler-memory.sh
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang lld fonts-liberation binutils >/dev/null
+      - name: Build
+        run: |
+          export PATH="$HOME/.blood/bin:$PATH"
+          ./install.sh build --prefix "$RUNNER_TEMP/stage"
+          echo "PROGRAM=$RUNNER_TEMP/stage/bin/blood-browser" >>"$GITHUB_ENV"
+      - if: runner.os == 'macOS'
+        run: codesign --force --sign - --identifier dev.context.blood-browser "$PROGRAM"
+      - run: node tests/smoke/smoke.mjs "$PROGRAM" --js
+      - if: runner.os == 'macOS'
+        uses: actions/upload-artifact@v7
+        with:
+          name: blood-browser-macos-arm64
+          path: ${{ runner.temp }}/stage/bin/blood-browser
+          retention-days: 7
+      - if: runner.os == 'Linux'
+        run: tests/mcp/run "$PROGRAM"
