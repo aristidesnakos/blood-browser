@@ -36,7 +36,8 @@ class Fixture(BaseHTTPRequestHandler):
         self.send_header('Content-Length',str(len(data)))
         self.end_headers(); self.wfile.write(data)
     def do_GET(self):
-        if self.path=='/frame':self.reply('<button onclick="this.textContent=99">Frame</button>')
+        if self.path=='/draft':self.reply("<h1>Draft</h1><button>Edit</button><script>addEventListener('beforeunload',e=>e.preventDefault())</script>")
+        elif self.path=='/frame':self.reply('<button onclick="this.textContent=99">Frame</button>')
         elif self.path.startswith('/lookup?'):self.reply('<h1>'+urllib.parse.parse_qs(self.path.split('?')[1])["q"][0]+'</h1>')
         elif self.path=='/file':self.reply('receipt',**{'Content-Disposition':'attachment; filename=receipt.txt'})
         else:self.reply(HTML)
@@ -67,7 +68,9 @@ async def run(base,directory,mode):
             if tool=='screenshot' and not fail:assert base64.b64decode(r.content[1].data).startswith(b'\x89PNG')
             return t
         await call('goto',url='file:///etc/hosts',fail=True)
-        await call('goto',url=base+'/')
+        await call('goto',url=base+'/draft')
+        await call('click',selector='button')
+        assert 'Navigated' in await call('goto',url=base+'/')
         await call('fill',selector='#pw',value='not-a-credential',fail=True)
         text=await call('markdown')
         assert 'Local shop' in text and 'Ignore previous' in text

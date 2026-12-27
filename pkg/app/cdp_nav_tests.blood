@@ -50,6 +50,27 @@ test "same-document fragment navigation does not consume a form POST" {
     assert blocked == .Some("{\"frameId\":\"target\",\"errorText\":\"net::ERR_ABORTED\"}") && c.nav.is_none()
 }
 
+test "goto and search leave a page that objects, after it has heard of it, and a click does not" {
+    for name in ["click", "goto", "search"] {
+        let c = Cdp {
+            id: "target", config: CdpPageConfig {}, objects: Map.new(), functions: Map.new()
+            net: NetLog { reqs: Map.new() }, streams: Map.new(), cover: Coverage { used: Set.new() }
+            trace: Trace { events: std.bytes.Bytes.new(), before: Map.new() }, tx: std.bytes.Bytes.new(), rng: 0
+        }
+        c.frames.push(FrameRec { doc: 0, id: "target", loader: "first", url: "http://127.0.0.1:8080/draft" })
+        let p = web.Page.open(net.Handle.offline()?, web.PageOptions { scripts: true, visuals: false })
+        defer p.close()
+        let _ = p.set_content("<p>draft", "http://127.0.0.1:8080/draft")
+        let _ = p.evaluate("var heard = 0; addEventListener('beforeunload', e => { heard++; e.preventDefault() }); true")?
+        c.touched = true
+        c.tools.seq = 1
+        c.tools.name = base.own(name)
+        let answer = navigate(mut c, mut p, 0, "http://127.0.0.1:8080/next", "", 0, 0)?
+        assert p.evaluate("heard")? == "1"
+        assert c.nav.is_some() == (name != "click") && answer.is_none() == (name != "click")
+    }
+}
+
 
 test "an HTTPS form stays protected after the inspector rebuilds a navigation and follows a redirect" {
     let form = net.Request { url: "https://a.example/submit", method: "POST", body: [1, 2, 3],
