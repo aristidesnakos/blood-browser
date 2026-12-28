@@ -46,7 +46,7 @@ priv fn pending_navigation(mut p: Page) -> bool {
         req.mode = .Navigate
         req.stream = true
         if req.referrer.is_empty() { req.referrer = from.clone() }
-        return leave_for(mut p, move req, from)
+        return go_when_answered(mut p, move req, from)
     }
     if frame {
         replace_frame(mut p, if sent { 0 } else { hops + 1 }, nav.0)
@@ -83,7 +83,7 @@ priv fn asks_first(h: Host, url: str) -> bool {
 
 /// Ask for the next page while this one is still here, and go when there is one. False when the page
 /// stays. Its own events wait their turn meanwhile. When time is up the new page is what's late.
-priv fn leave_for(mut p: Page, move req: net.Request, from: str) -> bool {
+priv fn go_when_answered(mut p: Page, move req: net.Request, from: str) -> bool {
     let start_ns = now()
     let asked = net.Request { url: req.url.clone(), dest: .Document, mode: .Navigate }
     p.hops += 1
