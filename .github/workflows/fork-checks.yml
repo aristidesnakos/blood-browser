@@ -12,17 +12,18 @@ jobs:
   unit:
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 100
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: check, command: blood check }
-          - { name: app tests, command: blood test pkg/app --slowest 15 }
-          - { name: all tests, command: blood test --all-reaching --slowest 15 }
+          - { name: all tests with the fix 1, ref: "" }
+          - { name: all tests with the fix 2, ref: "" }
+          - { name: all tests without it 1, ref: 5be02c6983c6550d00ddf0f5f15f11f7e05e67ec }
+          - { name: all tests without it 2, ref: 5be02c6983c6550d00ddf0f5f15f11f7e05e67ec }
     steps:
       - uses: actions/checkout@v7
-        with: { persist-credentials: false }
+        with: { persist-credentials: false, ref: "${{ matrix.ref }}" }
       - run: packaging/ci/provision-compiler-memory.sh
       - run: |
           sudo apt-get update -qq
@@ -32,5 +33,5 @@ jobs:
         run: |
           export PATH="$HOME/.blood/bin:$PATH" BLOOD_TEST_COHORT=1 BLOOD_TEST_VM=1
           nproc; free -g | head -2
-          (while sleep 60; do echo "$(date -u +%T) load $(cut -d' ' -f1 /proc/loadavg) $(ps -eo comm,etimes,pcpu --sort=-pcpu | sed -n 2,3p | tr -s ' ' | tr '\n' ';')"; done) &
-          timeout 5400 ${{ matrix.command }}
+          (while sleep 30; do echo "$(date -u +%T) load $(cut -d' ' -f1 /proc/loadavg) free $(awk '/MemAvailable|SwapFree/{printf "%d MB ",$2/1024}' /proc/meminfo) $(ps -eo comm,etimes,pcpu --sort=-pcpu | sed -n 2,3p | tr -s ' ' | tr '\n' ';')"; done) &
+          timeout -k 20 1500 blood test --all-reaching --slowest 15
