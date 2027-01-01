@@ -462,7 +462,9 @@ pub fn Io.emit_head(io: Io, ji: u64, status: u16, reason: str, headers: Vec<net.
     if io.jobs[ji].req.mode is .Navigate && io.jobs[ji].page is .Some(page) {
         referrer = .Some(request_referer(io.jobs[ji].req, page, io.jobs[ji].url))
     }
+    let redirected_post = io.jobs[ji].hops > 0 && io.jobs[ji].req.mode is .Navigate && io.jobs[ji].method == "POST"
     io.emit(.Head { id: io.jobs[ji].id, head: net.Head {
+        redirected_post, redirected_post_policy: if redirected_post { io.jobs[ji].req.referer_policy.clone() } else { "" }
         navigation_referrer: move referrer, timing: move timing, wire: move wire, status, status_text: net.own(reason), url: io.jobs[ji].url.text.clone(), redirected: io.jobs[ji].hops > 0
         headers: move list, protocol: net.own(protocol), opaque: io.job_opaque(ji), cors:io.jobs[ji].cors, cookies: io.jobs[ji].cookies
         corp_blocked: io.job_opaque(ji) && corp_blocks(headers, io.jobs[ji].url, io.jobs[ji].rel)

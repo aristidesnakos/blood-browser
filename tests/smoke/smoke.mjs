@@ -297,6 +297,35 @@ if (process.platform === 'win32') {
   const saved = await run('run', `${dir}/saved.js`, '--allow-private-networks');
   check('run: a saved script', saved.code === 0 && saved.out.toString().trim() === '{"first":"first"}', saved.out + saved.err);
 }
+if (process.argv.includes('--js')) {
+  // Exercise automatic redirects in the CLI, not DevTools' manual redirect path.
+  const hits = [];
+  const replay = http.createServer(async (req, res) => {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    res.setHeader('Content-Type', 'text/html');
+    if (req.url.startsWith('/form/')) {
+      return res.end(`<form method=post action="/via/${req.url.slice(6)}"><input name=q value=1></form><script>document.forms[0].submit()</script>`);
+    }
+    if (req.url.startsWith('/via/')) {
+      res.writeHead(Number(req.url.slice(5)), { Location: '/answer', 'Referrer-Policy': 'no-referrer' });
+      return res.end();
+    }
+    if (req.url !== '/answer') return res.end();
+    hits.push([req.method, body, req.headers['content-type'] || '', req.method === 'POST' ? req.headers.referer || '' : '']);
+    res.end(hits.length === 1 ? '<script>location.reload()</script>' : '<p>done</p>');
+  });
+  await new Promise(resolve => replay.listen(0, '127.0.0.1', resolve));
+  for (const status of [301, 302, 303, 307, 308]) {
+    hits.length = 0;
+    const result = await run('text', `http://127.0.0.1:${replay.address().port}/form/${status}`);
+    const expected = status >= 307 ? ['POST', 'q=1', 'application/x-www-form-urlencoded', ''] : ['GET', '', '', ''];
+    check(`js: reload after POST through ${status} repeats the final request`,
+      result.code === 0 && result.out.toString().trim() === 'done' &&
+      JSON.stringify(hits) === JSON.stringify([expected, expected]), JSON.stringify(hits) + result.err);
+  }
+  replay.close();
+}
 await workerCleanup(bin, check);
 await depth(bin, check);
 if (process.argv.includes('--js')) await registers(bin, check);

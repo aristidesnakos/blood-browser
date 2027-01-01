@@ -177,6 +177,9 @@ pub struct TransferClock {
 pub struct Head {
     /// Final policy-filtered Referer. Synthetic responses may have no transport.
     pub navigation_referrer: Option<str> = .None
+    /// Final method and policy for replay after transport-followed redirects.
+    pub redirected_post: bool = false
+    pub redirected_post_policy: str = ""
     pub timing: Vec<TransferClock> = []
     /// Zero or one sanitized next request. The tap consumes this head,
     /// never the page. A vector keeps the ordinary response small.
