@@ -128,6 +128,9 @@ pub const DOWNLOAD_NOTE: str = "stayed on the page instead of opening a download
 priv fn go_when_answered(mut p: Page, move req: net.Request, from: str) -> bool needs { jsjit.RunGenerated } {
     let start_ns = now()
     let asked = net.Request { url: req.url.clone(), dest: .Document, mode: .Navigate }
+    // As in Host.request, let on_head bind the upload only on commit.
+    // A download or no-content answer returns before registering the load.
+    let upload: Option<net.Request> = if req.method == "POST" && (!req.body.is_empty() || req.blob_upload || !req.disk_parts.is_empty()) { .Some(req.clone()) } else { .None }
     let id = p.host.io.start(move req)
     let answer: Option<net.Event> = .None
     while answer.is_none() {
@@ -157,7 +160,7 @@ priv fn go_when_answered(mut p: Page, move req: net.Request, from: str) -> bool 
     p.host.doc.url = asked.url.clone()
     p.host.view.referrer = base.own(from)
     p.host.timing_control_navigation(id.raw, asked, start_ns)
-    p.host.loads.insert(id.raw, Pending { doc: p.host.at, what: .Document })
+    p.host.loads.insert(id.raw, Pending { doc: p.host.at, what: .Document, upload: move upload })
     p.host.active += 1
     true
 }
