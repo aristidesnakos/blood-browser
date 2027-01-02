@@ -130,7 +130,7 @@ priv fn go_when_answered(mut p: Page, move req: net.Request, from: str) -> bool 
     let asked = net.Request { url: req.url.clone(), dest: .Document, mode: .Navigate }
     // As in Host.request, let on_head bind the upload only on commit.
     // A download or no-content answer returns before registering the load.
-    let upload: Option<net.Request> = if req.method == "POST" && (!req.body.is_empty() || req.blob_upload || !req.disk_parts.is_empty()) { .Some(req.clone()) } else { .None }
+    let upload: Option<net.Request> = if req.method == "POST" { .Some(req.clone()) } else { .None }
     let id = p.host.io.start(move req)
     let answer: Option<net.Event> = .None
     while answer.is_none() {

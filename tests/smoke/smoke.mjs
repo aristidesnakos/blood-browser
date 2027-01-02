@@ -42,6 +42,7 @@ const KINDS = Buffer.from(`<!doctype html><meta charset=windows-1250><script src
 // Pages that start a download by themselves, or when their link is clicked.
 const THANKS = { script: `<script>location.href='/file'</script>`, refresh: `<meta http-equiv=refresh content='0;url=/file'>`, type: `<script>location='/zip'</script>`,
   empty: `<script>location='/empty'</script>`, form: `<form method=post action=/file></form><script>document.forms[0].submit()</script>`,
+  bare: `<form method=post action=/destination></form>`,
   submit: `<form method=post action=/file><input name=q value=1></form>`,
   popup: `<script>var w = open('/file'); w.marker = 7</script>`,
   both: `<iframe src=/file hidden></iframe><script>onload = () => location.href = '/zip'</script>`,
@@ -337,6 +338,22 @@ check('js: a text page wraps its lines whatever policy came with it', (await run
   }
   const got = await run('eval', `${base}/thankslink`, '--actions', '[{"click":"a"},{"evaluate":"document.title=\'next\'"}]', '--script', 'document.title + document.links.length');
   check('js: actions go on after a click that downloads', got.code === 0 && got.err.includes('instead of opening a download') && got.out.toString().trim() === '"next1"', got.out + got.err);
+  {
+    const seen = [];
+    const record = req => {
+      if (req.url !== '/destination') return;
+      const hit = { method: req.method, bytes: 0 };
+      seen.push(hit);
+      req.on('data', chunk => { hit.bytes += chunk.length; });
+    };
+    server.on('request', record);
+    const actions = [{ evaluate: 'document.forms[0].submit()' }, { evaluate: 'location.reload()' }];
+    const result = await run('text', `${base}/thanksbare`, '--actions', JSON.stringify(actions));
+    server.off('request', record);
+    check('js: reload repeats a POST even when the form had no successful controls',
+      result.code === 0 && result.out.toString().trim() === 'Destination' && seen.length === 2
+      && seen.every(hit => hit.method === 'POST' && hit.bytes === 0), JSON.stringify(seen) + result.err);
+  }
   for (const path of ['/file', '/empty']) {
     const seen = [];
     const record = req => seen.push(req.method + ' ' + req.url);
