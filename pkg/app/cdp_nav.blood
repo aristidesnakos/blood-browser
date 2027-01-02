@@ -21,6 +21,8 @@ priv fn navigate(mut c: Cdp, mut p: web.Page, frame: u32, url: str, referrer: st
     if session != 0 { let doc = c.frames[frame].doc; p.host.view_at(doc) { v => v.arrival = .Auto } }
     let u = std.url.parse(url) catch { std.Malformed { .. } => fail cdp_fail("Cannot navigate to invalid URL") }
     let target = u.text.clone()
+    // A client reload can replay a POST without being a page-initiated submission.
+    let form_navigation = c.form.is_some()
     // Snapshot before beforeunload can rewrite the entry. A canceled
     // departure drops the local copy instead of arming the next navigation.
     let submission = std.mem.take(mut c.form)
@@ -60,7 +62,7 @@ priv fn navigate(mut c: Cdp, mut p: web.Page, frame: u32, url: str, referrer: st
         // A stop from before this navigation cannot cancel it.
         p.host.view_at(c.frames[frame].doc) { v => v.stop_requested = false }
         c.frames[frame].pending_request = id.raw
-        c.frames[frame].pending_from_page = c.form.is_some() || c.requested != ""
+        c.frames[frame].pending_from_page = form_navigation || c.requested != ""
         c.frames[frame].pending_tool = c.tools.seq
         c.frames[frame].pending_start = start_ns
         c.frames[frame].pending_loader = loader.clone()
@@ -70,10 +72,9 @@ priv fn navigate(mut c: Cdp, mut p: web.Page, frame: u32, url: str, referrer: st
     if c.unreached == target && p.host.view.arrival is .Auto { p.host.view.arrival = .Replace }
     // Clients hear that it starts before the page may object to leaving.
     let loader = c.fresh_id()
-    let form_navigation = submission.is_some()
     let said = force_load || form_navigation || !same_but_fragment(c.frames[0].url, target)
     if said {
-        if cmd == 0 && submission is .Some(req) {
+        if cmd == 0 && form_navigation && submission is .Some(req) {
             let reason = if req.method == "POST" { "formSubmissionPost" } else { "anchorClick" }
             c.emit(.Page, "Page.frameRequestedNavigation", "{\"frameId\":\"$fid\",\"reason\":\"$reason\",\"url\":${q(target)},\"disposition\":\"currentTab\"}")
         } else if cmd == 0 && c.requested != "" {
